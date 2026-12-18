@@ -106,14 +106,43 @@ export function validatePlaylist(b) {
     return { ok: true, value: { type: 'm3u', name: name || 'Minha lista', url: b.url.trim() } };
   }
   if (b.type === 'xtream') {
-    const e = httpUrl(b.server, 'Servidor');
-    if (e) return bad(e);
+    const srv = normalizeServer(b.server);
+    if (srv.error) return bad(srv.error);
     if (typeof b.username !== 'string' || !b.username.trim() || b.username.length > 200) return bad('Usuário inválido.');
     if (typeof b.password !== 'string' || !b.password || b.password.length > 200) return bad('Senha inválida.');
     return {
       ok: true,
-      value: { type: 'xtream', name: name || 'Minha lista', server: b.server.trim().replace(/\/+$/, ''), username: b.username.trim(), password: b.password },
+      value: { type: 'xtream', name: name || 'Minha lista', server: srv.value, username: b.username.trim(), password: b.password },
     };
   }
   return bad('Escolha M3U ou Xtream.');
+}
+
+// Servidor Xtream: aceita DNS (ex.: servidor.com:8080), IPv4 (ex.: 192.168.0.10:8080) ou URL completa.
+// Sem esquema, assume http://. Retorna { value } normalizado ou { error }.
+const HOST_RE = /^(localhost|([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*)$/i;
+export function normalizeServer(raw) {
+  if (typeof raw !== 'string' || raw.length > 1000 || !raw.trim()) return { error: 'Servidor inválido.' };
+  let s = raw.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'http://' + s;
+  let p;
+  try {
+    p = new URL(s);
+  } catch {
+    return { error: 'Servidor inválido.' };
+  }
+  if (p.protocol !== 'http:' && p.protocol !== 'https:') return { error: 'Servidor deve usar http:// ou https://' };
+  if (!HOST_RE.test(p.hostname)) return { error: 'Endereço do servidor inválido (use um DNS ou IP).' };
+  if (p.username || p.password) return { error: 'Não coloque usuário e senha no endereço do servidor.' };
+  const path = p.pathname.replace(/\/+$/, '');
+  return { value: `${p.protocol}//${p.host}${path}` };
+}
+
+// Host (sem porta) para exibir na tela de status.
+export function hostOf(u) {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : 'http://' + u).hostname;
+  } catch {
+    return '';
+  }
 }

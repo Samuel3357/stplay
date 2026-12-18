@@ -45,6 +45,9 @@ test('código inexistente e entrada inválida são recusados', async () => {
   const { code } = (await call(register, { body: { deviceId: DEV } })).body;
   assert.equal((await call(pair, { body: { code, type: 'm3u', url: 'javascript:alert(1)' } })).status, 400);
   assert.equal((await call(pair, { body: { code, type: 'xtream', server: 'http://a.com', username: '', password: 'x' } })).status, 400);
+  assert.equal((await call(pair, { body: { code, type: 'xtream', server: 'javascript:alert(1)', username: 'u', password: 'x' } })).status, 400);
+  assert.equal((await call(pair, { body: { code, type: 'xtream', server: 'ftp://a.com', username: 'u', password: 'x' } })).status, 400);
+  assert.equal((await call(pair, { body: { code, type: 'xtream', server: 'bad host!', username: 'u', password: 'x' } })).status, 400);
   assert.equal((await call(register, { body: { deviceId: 'curto' } })).status, 400);
   assert.equal((await call(register, { method: 'GET' })).status, 405);
 });
@@ -114,4 +117,19 @@ test('400 explica o formato, sem expor identificador do aparelho', async () => {
   assert.equal(invalid.status, 400);
   assert.equal(invalid.body.code, 'invalid_device_id_format');
   assert.equal(JSON.stringify(invalid.body).includes('abc defghijklmnop'), false);
+});
+
+test('servidor Xtream aceita DNS e IP sem esquema', async () => {
+  const { normalizeServer, hostOf } = await import('../api/_lib/util.js');
+  assert.deepEqual(normalizeServer('servidor.com:8080'), { value: 'http://servidor.com:8080' });
+  assert.deepEqual(normalizeServer('192.168.0.10:8080/'), { value: 'http://192.168.0.10:8080' });
+  assert.deepEqual(normalizeServer('https://meu.duckdns.org/'), { value: 'https://meu.duckdns.org' });
+  assert.deepEqual(normalizeServer('http://srv.com/prefixo/'), { value: 'http://srv.com/prefixo' });
+  assert.ok(normalizeServer('bad host!').error);
+  assert.equal(hostOf('servidor.com:8080'), 'servidor.com');
+  const { code } = (await call(register, { body: { deviceId: 'dnsservidor00001' } })).body;
+  const p = await call(pair, { body: { code, type: 'xtream', server: 'servidor.com:8080', username: 'u', password: 'p' } });
+  assert.equal(p.status, 200);
+  const got = await call(poll, { method: 'GET', query: { deviceId: 'dnsservidor00001', code } });
+  assert.equal(got.body.playlist.server, 'http://servidor.com:8080');
 });
